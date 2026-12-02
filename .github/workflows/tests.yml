@@ -27,6 +27,7 @@ jobs:
           node --check src/ndgr-security.js
           node --check src/comment-recorder.js
           node --check src/video-queue.js
+          node --check src/video-library-autoplay.js
           node --check src/poll-engine.js
           node --check src/enquete-api.js
           node --check src/program-api.js
