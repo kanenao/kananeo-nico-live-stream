@@ -15,7 +15,7 @@ test("video library autoplay is a separate saved setting and defaults to OFF",()
  assert.match(renderer,/loaded\.videoLibraryPlayback\.autoNext=loaded\.videoLibraryPlayback\.autoNext===true/);
  assert.match(renderer,/id="library-auto-next"/);
  assert.match(renderer,/state\.videoLibraryPlayback\.autoNext=e\.target\.checked===true/);
- assert.equal(packageJson.version,"0.10.0-alpha.112");
+ assert.equal(packageJson.version,"0.10.0-alpha.113");
 });
 
 test("video library uses the sorted filtered list and only reacts to the active ended event",()=>{
