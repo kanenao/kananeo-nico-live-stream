@@ -15,6 +15,7 @@ let receivedComments=[];
 let videoLibraryData={version:1,items:[],history:[],updatedAt:""};
 let videoLibraryLoading=false;
 let videoLibraryError="";
+let libraryPlaybackRuntime={active:false,currentVideoId:"",queue:[],generation:0,advancing:false,lastEndedVideoId:""};
 let librarySearch="";
 let librarySort="newest";
 let librarySource="";
@@ -107,7 +108,7 @@ function setAutoLiveQuoteMessage(message){
  const node=document.getElementById("request-auto-status");
  if(node)node.textContent="自動再生の状態："+autoLiveQuoteMessage;
 }
-const initial={requests:[],stocks:[],playback:{playStyle:1,randomStock:false,stockAutoPlay:false,mainVolume:1,subVolume:0,bgmVolume:0.7,bgmRepeat:false,quoteAutoNext:false,autoPlayOnOwnLive:false,lastAutoPlayProgramId:"",nextIntervalSeconds:10},ngWords:[],ngUsers:[],userProfiles:[],voice:{enabled:false,includeName:false,speakOperator:false,rate:1,pitch:1,volume:1,voiceURI:"",maxQueue:100,mutedUserIds:[]},playlist:[],poll:{question:"この動画を続けますか？",wait:15,result:10,continue:"もう一度",next:"次の動画へ",tie:true,zero:true,autoOnQuote:false,announceResults:true},automation:{autoNext:false,autoCreate:false,autoStartProgram:false,autoExtend:false,keepPosition:true,adjustVideo:true,extend:30},player:{currentId:"",currentQueueType:"request",autoNext:true,status:"closed",currentTime:0,duration:0,endedFor:""},requestSettings:{acceptComments:false,maxPerUser:5,replyEnabled:false,replyAccepted:"リクエスト受付：{video_id}",replyRejected:"リクエスト不可：{reason}"},external:{obs:"",nair:"",xsplit:""},streamMonitor:{enabled:false,intervalSeconds:60,autoComments:false,autoVideo:false,notifyOnLive:false,ownAccount:true,targets:[],history:[]},rankingMonitor:{enabled:true,intervalSeconds:60,snapshots:{},history:[],lastCheckedAt:"",userId:"",programs:[]},earthquakeNotice:{enabled:false,minScale:30,intervalSeconds:30,seenIds:[],postedKeys:[],lastPostedAt:"",history:[]},liveVideoZoom:{zoomMode:"auto",zoomPercent:70},liveVideoDisplayMode:"popup",logs:["β2 UIプロトタイプを起動しました"]};
+const initial={requests:[],stocks:[],playback:{playStyle:1,randomStock:false,stockAutoPlay:false,mainVolume:1,subVolume:0,bgmVolume:0.7,bgmRepeat:false,quoteAutoNext:false,autoPlayOnOwnLive:false,lastAutoPlayProgramId:"",nextIntervalSeconds:10},ngWords:[],ngUsers:[],userProfiles:[],voice:{enabled:false,includeName:false,speakOperator:false,rate:1,pitch:1,volume:1,voiceURI:"",maxQueue:100,mutedUserIds:[]},playlist:[],poll:{question:"この動画を続けますか？",wait:15,result:10,continue:"もう一度",next:"次の動画へ",tie:true,zero:true,autoOnQuote:false,announceResults:true},automation:{autoNext:false,autoCreate:false,autoStartProgram:false,autoExtend:false,keepPosition:true,adjustVideo:true,extend:30},player:{currentId:"",currentQueueType:"request",autoNext:true,status:"closed",currentTime:0,duration:0,endedFor:""},videoLibraryPlayback:{autoNext:false},requestSettings:{acceptComments:false,maxPerUser:5,replyEnabled:false,replyAccepted:"リクエスト受付：{video_id}",replyRejected:"リクエスト不可：{reason}"},external:{obs:"",nair:"",xsplit:""},streamMonitor:{enabled:false,intervalSeconds:60,autoComments:false,autoVideo:false,notifyOnLive:false,ownAccount:true,targets:[],history:[]},rankingMonitor:{enabled:true,intervalSeconds:60,snapshots:{},history:[],lastCheckedAt:"",userId:"",programs:[]},earthquakeNotice:{enabled:false,minScale:30,intervalSeconds:30,seenIds:[],postedKeys:[],lastPostedAt:"",history:[]},liveVideoZoom:{zoomMode:"auto",zoomPercent:70},liveVideoDisplayMode:"popup",logs:["β2 UIプロトタイプを起動しました"]};
 let remoteAuditEntries=[],remoteAuditFilters={query:"",type:"all",from:"",to:""},remoteAuditNotificationEnabled=true;
 let state=load(),page="dashboard";
 let streamMonitorRuntime={busy:false,nextCheckAt:0,lastCheckAt:"",message:"監視は停止中です。",checked:0,generation:0};
@@ -120,6 +121,8 @@ try{
 const stored=JSON.parse(localStorage.getItem(key)||"{}");
 const loaded={...initial,...stored};
 loaded.player={...initial.player,...(stored.player||{})};
+loaded.videoLibraryPlayback={...initial.videoLibraryPlayback,...(stored.videoLibraryPlayback||{})};
+loaded.videoLibraryPlayback.autoNext=loaded.videoLibraryPlayback.autoNext===true;
 // A new application session cannot verify that an earlier quotation is still the same playback.
 // Preserve the playlist but discard previously recorded timing to avoid unsafe automatic skips.
 loaded.player.quoteStartedAt=0;
@@ -1104,7 +1107,7 @@ html=hero("VIDEO LIBRARY","動画ライブラリ","動画をまとめて保存�
 '<div class="stats"><div class="card"><label>登録動画</label><strong id="library-total">'+videoLibraryData.items.length.toLocaleString("ja-JP")+'</strong><small>最大20,000件</small></div><div class="card"><label>再生履歴</label><strong>'+videoLibraryData.history.length.toLocaleString("ja-JP")+'</strong><small>最大10,000件</small></div><div class="card"><label>総再生回数</label><strong>'+videoLibraryData.items.reduce((sum,item)=>sum+(Number(item.playCount)||0),0).toLocaleString("ja-JP")+'</strong><small>登録済み動画の合計</small></div><div class="card"><label>保存状態</label><strong>'+(videoLibraryLoading?"取得中…":videoLibraryError?"確認必要":"保存済み")+'</strong><small>'+esc(videoLibraryError||"PC内のユーザーデータフォルダーに保存")+'</small></div></div>'+
 panel("動画を登録","ニコニコ動画ID・URLから動画を1件ずつ追加します。",'<form id="library-add-form" class="grid3">'+field("動画ID / URL","library-video-id","","sm12345678 または動画URL")+field("動画タイトル（任意）","library-title","","タイトルを入力")+field("動画時間（秒・任意）","library-duration","","例：180")+'<button class="btn primary">ライブラリへ追加</button></form>')+
 panel("一括取り込み","あとで見る・マイリスト・シリーズの動画を、ログイン済みの専用セッションから読み込みます。",'<form id="library-import-form"><div class="grid2"><div class="field"><label>取り込み元</label><select class="input" id="library-import-type"><option value="watch-later">あとで見る</option><option value="mylist">マイリスト</option><option value="series">シリーズ</option><option value="text">動画ID / URLの貼り付け</option><option value="json">JSONバックアップ</option></select></div><div class="field"><label>マイリスト / シリーズURL・ID（あとで見るでは不要）</label><input class="input" id="library-import-id" placeholder="例：https://www.nicovideo.jp/mylist/123456"></div></div><div class="field"><label>動画ID・URL一覧 / JSONデータ（テキスト・JSON取り込み時）</label><textarea class="input" id="library-import-text" rows="4" placeholder="sm12345678&#10;https://www.nicovideo.jp/watch/nm123456"></textarea></div><div class="actions"><button class="btn primary" type="submit">動画を一括取り込み</button><button class="btn" type="button" data-library-browse>一覧を表示して選択</button><button class="btn" type="button" data-library-export>ライブラリをJSON保存</button></div><div class="muted">取り込みは最大1,000件。重複動画は統合されます。ニコニコの非公開APIを利用するため、仕様変更や権限によって取得できない場合があります。</div></form>')+
-panel("一覧から選択して取り込む","マイリスト・シリーズ・あとで見るの動画を先に一覧表示し、必要な動画だけ選択して保存します。",'<div id="library-source-preview" class="empty">取り込み元を選んで「一覧を表示して選択」を押してください。</div>')+panel("動画ライブラリ","登録した動画を検索してプレビューできます。削除しても再生履歴は残ります。",'<div class="grid2"><div class="field"><label>タイトル・動画ID・タグ・メモで検索</label><input class="input" id="library-search" value="'+esc(librarySearch)+'" placeholder="動画を検索"></div><div class="field"><label>並び順</label><select class="input" id="library-sort"><option value="newest" '+(librarySort==='newest'?'selected':'')+'>登録が新しい順</option><option value="oldest" '+(librarySort==='oldest'?'selected':'')+'>登録が古い順</option><option value="played" '+(librarySort==='played'?'selected':'')+'>再生回数が多い順</option></select></div></div><div class="section"><p id="library-count">'+videoLibraryData.items.length+' 件</p><button class="btn" data-library-export>JSONを書き出す</button></div><div class="muted" id="library-empty">'+(videoLibraryLoading?"読み込み中です…":videoLibraryData.items.length?"":"動画ライブラリは空です。上から動画を追加するか、一括取り込みしてください。")+'</div><div style="overflow-x:auto"><table class="table"><thead><tr><th>動画</th><th>時間</th><th>再生数</th><th>登録日</th><th>操作</th></tr></thead><tbody id="library-items-body"></tbody></table></div>')+
+panel("一覧から選択して取り込む","マイリスト・シリーズ・あとで見るの動画を先に一覧表示し、必要な動画だけ選択して保存します。",'<div id="library-source-preview" class="empty">取り込み元を選んで「一覧を表示して選択」を押してください。</div>')+panel("動画ライブラリ","登録した動画を検索してプレビューできます。削除しても再生履歴は残ります。",'<div class="grid2"><div class="field"><label>タイトル・動画ID・タグ・メモで検索</label><input class="input" id="library-search" value="'+esc(librarySearch)+'" placeholder="動画を検索"></div><div class="field"><label>並び順</label><select class="input" id="library-sort"><option value="newest" '+(librarySort==='newest'?'selected':'')+'>登録が新しい順</option><option value="oldest" '+(librarySort==='oldest'?'selected':'')+'>登録が古い順</option><option value="played" '+(librarySort==='played'?'selected':'')+'>再生回数が多い順</option></select></div></div><div class="section"><p id="library-count">'+videoLibraryData.items.length+' 件</p><label class="switchrow"><span><b>動画ライブラリの自動再生</b><small id="library-auto-next-status">'+(state.videoLibraryPlayback.autoNext?(libraryPlaybackRuntime.active?"再生終了後に次の動画へ自動で進みます。":"ON：ライブラリから再生すると次の動画へ進みます。"):"OFF：再生終了後は停止します。")+'</small></span><input type="checkbox" id="library-auto-next" '+(state.videoLibraryPlayback.autoNext?"checked":"") + '></label><button class="btn" data-library-export>JSONを書き出す</button></div><div class="muted" id="library-empty">'+(videoLibraryLoading?"読み込み中です…":videoLibraryData.items.length?"":"動画ライブラリは空です。上から動画を追加するか、一括取り込みしてください。")+'</div><div style="overflow-x:auto"><table class="table"><thead><tr><th>動画</th><th>時間</th><th>再生数</th><th>登録日</th><th>操作</th></tr></thead><tbody id="library-items-body"></tbody></table></div>')+
 panel("最近の再生履歴","プレビュー再生とニコ生への引用再生を新しい順に表示します。",'<div class="actions"><button class="btn" data-library-clear-history '+(!videoLibraryData.history.length?"disabled":"")+'>再生履歴を消去</button></div><div style="overflow-x:auto"><table class="table"><thead><tr><th>タイトル</th><th>動画ID</th><th>再生日時</th><th>再生方式</th></tr></thead><tbody>'+(historyRows||'<tr><td colspan="4"><div class="empty">再生履歴はまだありません。</div></td></tr>')+'</tbody></table></div>');
 }else if(page==="poll"){
 const pollActive=pollRuntime.active;
@@ -1349,39 +1352,94 @@ playbackType:playbackType==="quotation"?"quotation":"preview"
 if(result?.ok){videoLibraryData=result.library;if(page==="library"){render();renderVideoLibraryRows();}if(page==="broadcast")renderBroadcastLibraryPreview();}
 }catch{}
 }
-function renderVideoLibraryRows(){
-const body=document.getElementById("library-items-body");
-const count=document.getElementById("library-count");
-const empty=document.getElementById("library-empty");
-if(!body)return;
+function getFilteredVideoLibraryItems(){
 const query=String(document.getElementById("library-search")?.value??librarySearch).trim().toLocaleLowerCase("ja-JP");
 const source=String(document.getElementById("library-source")?.value??librarySource);
-librarySearch=query;
-librarySource=source;
+librarySearch=query;librarySource=source;
 const rows=videoLibraryData.items.filter(item=>{
 if(source&&item.source!==source)return false;
 if(!query)return true;
 return [item.videoId,item.title,item.memo,...(item.tags||[])].join(" ").toLocaleLowerCase("ja-JP").includes(query);
 });
 rows.sort((a,b)=>librarySort==="oldest"?Date.parse(a.createdAt)-Date.parse(b.createdAt):librarySort==="played"?(Number(b.playCount||0)-Number(a.playCount||0))||Date.parse(b.updatedAt)-Date.parse(a.updatedAt):Date.parse(b.createdAt)-Date.parse(a.createdAt));
+return rows.slice(0,1000);
+}
+function updateLibraryAutoPlayUi(){
+const enabled=state.videoLibraryPlayback?.autoNext===true;
+const checkbox=document.getElementById("library-auto-next");
+const status=document.getElementById("library-auto-next-status");
+if(checkbox)checkbox.checked=enabled;
+if(status)status.textContent=enabled?(libraryPlaybackRuntime.active?"ON：再生終了後に次の動画へ自動で進みます。":"ON：ライブラリから再生すると次の動画へ進みます。"):"OFF：再生終了後は停止します。";
+}
+function renderVideoLibraryRows(){
+const body=document.getElementById("library-items-body");
+const count=document.getElementById("library-count");
+const empty=document.getElementById("library-empty");
+if(!body)return;
+const rows=getFilteredVideoLibraryItems();
 if(count)count.textContent=rows.length+" 件";
 if(empty)empty.textContent=rows.length?"":videoLibraryLoading?"読み込み中です…":"該当する動画はありません。";
-body.innerHTML=rows.slice(0,1000).map(item=>{
+body.innerHTML=rows.map(item=>{
 const row='<tr><td><b>'+esc(item.title)+'</b><div class="muted">'+esc(item.videoId)+(item.tags?.length?" / "+item.tags.map(esc).join(", "):"")+'</div>'+(item.memo?'<div class="muted">'+esc(item.memo)+'</div>':"")+'<div class="muted">取り込み元：'+esc(librarySourceLabel(item.source))+'</div></td><td>'+(item.lengthMs?formatVideoTime(item.lengthMs/1000):"—")+'</td><td>'+Number(item.playCount||0).toLocaleString("ja-JP")+'</td><td>'+new Date(item.createdAt).toLocaleDateString("ja-JP")+'</td><td><button class="btn primary" data-library-play="'+esc(item.videoId)+'">プレビュー</button> <button class="btn" data-library-edit="'+esc(item.videoId)+'">編集</button> <button class="btn" data-library-delete="'+esc(item.videoId)+'">削除</button></td></tr>';
 if(libraryEditId!==item.videoId)return row;
 return row+'<tr><td colspan="5"><form id="library-edit-form" data-video-id="'+esc(item.videoId)+'" class="grid2"><div class="field"><label>動画タイトル</label><input class="input" id="library-edit-title" maxlength="200" value="'+esc(item.title)+'"></div><div class="field"><label>タグ（カンマ区切り・最大30個）</label><input class="input" id="library-edit-tags" maxlength="1200" value="'+esc((item.tags||[]).join(", "))+'"></div><div class="field"><label>メモ（最大1,000文字）</label><textarea class="input" id="library-edit-memo" rows="3" maxlength="1000">'+esc(item.memo||"")+'</textarea></div><div class="actions"><button class="btn primary" type="submit">変更を保存</button><button class="btn" type="button" data-library-edit-cancel>キャンセル</button></div></form></td></tr>';
 }).join("");
+updateLibraryAutoPlayUi();
 }
-async function playLibraryVideo(videoId){
+async function playLibraryVideo(videoId,options={}){
 const item=videoLibraryData.items.find(entry=>entry.videoId===videoId);
-if(!item)return;
+if(!item)return false;
+const fromAuto=options.fromAuto===true;
+if(fromAuto){
+ if(!libraryPlaybackRuntime.active||!libraryPlaybackRuntime.queue.includes(videoId))return false;
+ libraryPlaybackRuntime.currentVideoId=videoId;
+ libraryPlaybackRuntime.lastEndedVideoId="";
+}else{
+ libraryPlaybackRuntime.generation++;
+ libraryPlaybackRuntime.active=true;
+ libraryPlaybackRuntime.currentVideoId=videoId;
+ libraryPlaybackRuntime.queue=window.KananeoVideoLibraryAutoPlay.createVideoLibraryQueue(getFilteredVideoLibraryItems(),videoId);
+ libraryPlaybackRuntime.advancing=false;
+ libraryPlaybackRuntime.lastEndedVideoId="";
+}
+const generation=libraryPlaybackRuntime.generation;
+updateLibraryAutoPlayUi();
 try{
-const result=await window.kananeoApp.niconico.openVideo(item.url);
-if(!result?.ok){toast(result?.message||"動画を開けませんでした。");return;}
-state.player.status="loading";state.player.currentId="";state.player.currentQueueType="library";save();
-void recordVideoPlaybackHistory(item,"library","preview");
-toast(result.message||"プレビューを開きました。");
-}catch{toast("プレビューを起動できませんでした。");}
+ const result=await window.kananeoApp.niconico.openVideo(item.url);
+ if(generation!==libraryPlaybackRuntime.generation)return false;
+ if(!result?.ok){
+  libraryPlaybackRuntime.active=false;libraryPlaybackRuntime.queue=[];libraryPlaybackRuntime.currentVideoId="";
+  updateLibraryAutoPlayUi();toast(result?.message||"動画を開けませんでした。");return false;
+ }
+ state.player.status="loading";state.player.currentId="";state.player.currentQueueType="library";state.player.currentTime=0;state.player.duration=0;state.player.endedFor="";
+ save();
+ void recordVideoPlaybackHistory(item,"library","preview");
+ updateLibraryAutoPlayUi();
+ toast(fromAuto?"次のライブラリ動画を自動再生："+item.title:(result.message||"プレビューを開きました。"));
+ return true;
+}catch{
+ if(generation===libraryPlaybackRuntime.generation){libraryPlaybackRuntime.active=false;libraryPlaybackRuntime.queue=[];libraryPlaybackRuntime.currentVideoId="";updateLibraryAutoPlayUi();}
+ toast("プレビューを起動できませんでした。");return false;
+}
+}
+async function advanceLibraryPlayback(endedVideoId){
+ if(!libraryPlaybackRuntime.active||libraryPlaybackRuntime.advancing||libraryPlaybackRuntime.currentVideoId!==endedVideoId)return false;
+ libraryPlaybackRuntime.advancing=true;
+ const next=window.KananeoVideoLibraryAutoPlay.findNextVideoLibraryItem(
+  libraryPlaybackRuntime.queue,endedVideoId,videoLibraryData.items
+ );
+ if(!next){
+  libraryPlaybackRuntime.active=false;libraryPlaybackRuntime.advancing=false;
+  libraryPlaybackRuntime.queue=[];libraryPlaybackRuntime.currentVideoId="";
+  updateLibraryAutoPlayUi();toast("動画ライブラリの最後まで再生しました。");return false;
+ }
+ const played=await playLibraryVideo(next.videoId,{fromAuto:true});
+ libraryPlaybackRuntime.advancing=false;
+ if(!played&&libraryPlaybackRuntime.active){
+  libraryPlaybackRuntime.active=false;libraryPlaybackRuntime.queue=[];libraryPlaybackRuntime.currentVideoId="";
+ }
+ updateLibraryAutoPlayUi();
+ return played;
 }
 function exportVideoLibrary(){
 const blob=new Blob([JSON.stringify(videoLibraryData,null,2)],{type:"application/json"});
@@ -2017,6 +2075,9 @@ return await playQuotedQueueItem(item,selected.queue,options.skipConfirmation===
 }
 async function playQueueItem(item,queueType="request"){
 if(!item)return false;
+libraryPlaybackRuntime.generation++;
+libraryPlaybackRuntime.active=false;libraryPlaybackRuntime.queue=[];libraryPlaybackRuntime.currentVideoId="";libraryPlaybackRuntime.advancing=false;
+updateLibraryAutoPlayUi();
 try{
 const result=await window.kananeoApp.niconico.openVideo(item.url);
 if(!result?.ok){toast(result?.message||"動画を開けませんでした。");return false;}
@@ -2043,6 +2104,23 @@ save();return await playQueueItem(next);
 function updateVideoPlayerState(status){
 if(!status||typeof status!=="object")return;
 playerState={...playerState,...status};
+const libraryEnded=status.state==="ended"&&status.endedEvent===true&&
+ libraryPlaybackRuntime.active&&status.videoId===libraryPlaybackRuntime.currentVideoId&&
+ libraryPlaybackRuntime.lastEndedVideoId!==status.videoId;
+if(libraryEnded){
+ libraryPlaybackRuntime.lastEndedVideoId=status.videoId;
+ if(window.KananeoVideoLibraryAutoPlay.shouldAutoAdvance(status,libraryPlaybackRuntime.currentVideoId,state.videoLibraryPlayback?.autoNext===true)){
+  void advanceLibraryPlayback(status.videoId);
+ }else{
+  libraryPlaybackRuntime.active=false;libraryPlaybackRuntime.queue=[];libraryPlaybackRuntime.currentVideoId="";
+  updateLibraryAutoPlayUi();toast("動画が終了しました。動画ライブラリの自動再生はOFFです。");
+ }
+}
+if((status.state==="closed"||status.state==="error")&&libraryPlaybackRuntime.active&&
+ (!status.videoId||status.videoId===libraryPlaybackRuntime.currentVideoId)){
+ libraryPlaybackRuntime.active=false;libraryPlaybackRuntime.queue=[];libraryPlaybackRuntime.currentVideoId="";
+ updateLibraryAutoPlayUi();
+}
 if((status.state==="closed"||status.state==="error")&&currentQueueItem()?.status==="playing"){currentQueueItem().status="queued";save();}
 state.player.status=playerState.state;
 state.player.currentTime=Number(playerState.currentTime)||0;
@@ -4162,7 +4240,7 @@ document.addEventListener("change",e=>{if(e.target.id==="ranking-monitor-enabled
 document.addEventListener("change",e=>{if(e.target.id==="release-history-type"){releaseHistoryState.type=e.target.value;renderReleaseHistoryRows();}if(e.target.id==="stream-monitor-interval"||e.target.id==="stream-monitor-auto-comments"){if(e.target.id==="stream-monitor-interval")state.streamMonitor.intervalSeconds=Number(e.target.value)||60;else state.streamMonitor.autoComments=e.target.checked;save();}if(e.target.id==="remote-audit-notification-enabled"){const enabled=e.target.checked;void window.kananeoApp.remote.setNotificationSettings({enabled}).then(result=>{if(result?.ok){remoteAuditNotificationEnabled=enabled;toast(enabled?"異常アクセス通知をONにしました。":"異常アクセス通知をOFFにしました。");}else{e.target.checked=remoteAuditNotificationEnabled;toast(result?.message||"通知設定を保存できませんでした。");}}).catch(()=>{e.target.checked=remoteAuditNotificationEnabled;toast("通知設定を保存できませんでした。");});}});
 document.addEventListener("fullscreenchange",()=>{lastLiveVideoBoundsKey="";requestAnimationFrame(updateLiveVideoBounds);});
 window.addEventListener("resize",()=>{lastLiveVideoBoundsKey="";updateLiveVideoBounds();});
-document.addEventListener("change",e=>{if(e.target.id==="broadcast-comment-type"){broadcastCommentType=e.target.value;renderBroadcastComments();}if(e.target.id==="library-sort"){librarySort=e.target.value;renderVideoLibraryRows();}if(e.target.id==="library-source"){librarySource=e.target.value;renderVideoLibraryRows();}});
+document.addEventListener("change",e=>{if(e.target.id==="library-auto-next"){state.videoLibraryPlayback.autoNext=e.target.checked===true;save();updateLibraryAutoPlayUi();toast(e.target.checked?"動画ライブラリの自動再生をONにしました。":"動画ライブラリの自動再生をOFFにしました。");}if(e.target.id==="broadcast-comment-type"){broadcastCommentType=e.target.value;renderBroadcastComments();}if(e.target.id==="library-sort"){librarySort=e.target.value;renderVideoLibraryRows();}if(e.target.id==="library-source"){librarySource=e.target.value;renderVideoLibraryRows();}});
 document.addEventListener("change",e=>{if(e.target.matches("[data-library-source-check]")){const id=e.target.dataset.librarySourceCheck;if(e.target.checked)librarySourceSelected.add(id);else librarySourceSelected.delete(id);const count=document.getElementById("library-source-selection-count");if(count)count.textContent=librarySourceSelected.size+" 件を選択中";const button=document.querySelector("[data-library-source-import]");if(button){button.disabled=librarySourceSelected.size===0;button.textContent="選択した "+librarySourceSelected.size+" 件を取り込む";}}});
 document.addEventListener("change",e=>{if(e.target.id==="bgm-volume"){state.playback.bgmVolume=clampBgmVolume(e.target.value);save();}if(e.target.id==="bgm-repeat"){state.playback.bgmRepeat=e.target.checked;save();toast(e.target.checked?"BGMを最後の曲から先頭へ繰り返します。":"BGMの繰り返しをOFFにしました。");}if(e.target.matches('[data-toggle="quote-auto-next"]')){if(state.playback.playStyle===0&&e.target.checked){e.target.checked=false;state.playback.quoteAutoNext=false;save();toast("手動モードでは自動次動画を使えません。自動順次または自動ランダムに変更してください。");return;}state.playback.quoteAutoNext=e.target.checked;save();if(e.target.checked&&quotePlayback.active){const active=currentQueueItem();const started=Number(state.player.quoteStartedAt);if(started>0)scheduleQuoteAutoNext(active||{videoId:quotePlayback.videoId,lengthMs:state.player.quoteDurationMs},started);else{quoteAutoMessage="引用再生の開始時刻が不明です。次の動画から自動予約します。";updateQuoteScheduleUi();}}else clearQuoteAutoTimer("引用再生の自動次動画はOFFです。");toast(e.target.checked?"引用再生の自動次動画をONにしました。":"引用再生の自動次動画をOFFにしました。");}if(e.target.id==="comments-filter")renderComments();if(e.target.id==="player-auto-next"){state.player.autoNext=e.target.checked;save();toast(e.target.checked?"自動で次の動画へ切り替えます。":"自動次動画切替をOFFにしました。");}if(e.target.id==="request-from-comments"){state.requestSettings.acceptComments=e.target.checked;save();toast(e.target.checked?"コメントからのリクエスト受付をONにしました。":"コメントからのリクエスト受付をOFFにしました。");}if(e.target.id==="request-max-per-user"){state.requestSettings.maxPerUser=Math.min(50,Math.max(1,Number(e.target.value)||5));save();toast("ユーザー別リクエスト上限を保存しました。");}if(e.target.id==="request-reply-enabled"){state.requestSettings.replyEnabled=e.target.checked;save();toast(e.target.checked?"受付結果の自動返信をONにしました。":"受付結果の自動返信をOFFにしました。");}if(e.target.id==="request-reply-accepted"){state.requestSettings.replyAccepted=Array.from(String(e.target.value||"")).slice(0,80).join("");save();}if(e.target.id==="request-reply-rejected"){state.requestSettings.replyRejected=Array.from(String(e.target.value||"")).slice(0,80).join("");save();}});
 document.addEventListener("submit",e=>{void handleUiSubmit(e).catch(error=>window.KananeoUiHealth?.report(error,"入力・保存操作"));});
