@@ -2,7 +2,7 @@
 
 function normalizeVideoId(value){
   const id=String(value??"").trim().toLowerCase();
-  return /^(?:sm|nm|so)\\d{1,12}$/.test(id)?id:"";
+  return /^(?:sm|nm|so)\d{1,12}$/.test(id)?id:"";
 }
 
 function createVideoLibraryQueue(itemsInput,currentVideoId){
