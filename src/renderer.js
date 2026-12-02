@@ -2115,7 +2115,6 @@ if(libraryEnded){
   libraryPlaybackRuntime.active=false;libraryPlaybackRuntime.queue=[];libraryPlaybackRuntime.currentVideoId="";
   updateLibraryAutoPlayUi();toast("動画が終了しました。動画ライブラリの自動再生はOFFです。");
  }
- return;
 }
 if((status.state==="closed"||status.state==="error")&&libraryPlaybackRuntime.active&&
  (!status.videoId||status.videoId===libraryPlaybackRuntime.currentVideoId)){
