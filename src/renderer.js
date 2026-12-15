@@ -533,6 +533,7 @@ async function maybeOpenOwnLiveStage(info){
   if(liveVideoState.open&&liveVideoState.programId===programId){
    lastLiveVideoBoundsKey="";
    updateLiveVideoBounds();updateBroadcastLivePanel();
+   if(decision==="open")void enterStageFullscreenOnOpen();
   }
  }catch(error){
   if(liveVideoState.programId===programId&&liveVideoState.open){
@@ -574,7 +575,7 @@ async function handleOwnBroadcastLive(info){
  if(state.liveVideoDisplayMode==="normal"&&state.streamMonitor.autoVideo&&!liveVideoState.open){
   autoStageOwner=null;
   const result=await window.kananeoApp.niconico.openLiveVideo(programId,state.liveVideoDisplayMode);
-  if(result?.ok){liveVideoState={open:true,status:"loading",programId,message:"自分の放送画面を表示しています。"};page="broadcast";render();}
+  if(result?.ok){liveVideoState={open:true,status:"loading",programId,message:"自分の放送画面を表示しています。"};page="broadcast";render();void enterStageFullscreenOnOpen();}
  }
  if(page==="monitor"){renderStreamMonitorUi();renderRankingMonitorUi();}
 }
@@ -746,7 +747,7 @@ async function onRegisteredUserLive(info){
   const result=await window.kananeoApp.niconico.openLiveVideo(id,state.liveVideoDisplayMode);
   if(result?.ok){
    liveVideoState={open:true,status:"loading",programId:id,message:"登録ユーザーの放送映像を表示しています。"};
-   state.lastProgramId=id;state.lastProgramTitle=info.title||id;save();render();
+   state.lastProgramId=id;state.lastProgramTitle=info.title||id;save();render();void enterStageFullscreenOnOpen();
   }
  }
  if(state.streamMonitor.autoComments){
@@ -2809,6 +2810,14 @@ function updateBroadcastLivePanel(){
  if(ng){ng.classList.toggle("active",broadcastNgFilterEnabled);ng.setAttribute("aria-pressed",broadcastNgFilterEnabled?"true":"false");ng.textContent=broadcastNgFilterEnabled?"NG":"NG OFF";}
  updateBroadcastOverview();
 }
+async function enterStageFullscreenOnOpen(){
+ if(page!=="broadcast"||!liveVideoState.open||document.fullscreenElement)return;
+ try{
+  await window.kananeoApp.niconico.enterLiveVideoFullscreen();
+ }catch{}
+ lastLiveVideoBoundsKey="";
+ scheduleLiveVideoLayout();
+}
 function toggleStageFullscreen(automatic=false){
  const stage=document.getElementById("broadcast-stage");
  if(!stage||typeof stage.requestFullscreen!=="function")return;
@@ -3734,7 +3743,6 @@ if(b.hasAttribute("data-live-video-open")){
  autoStageOwner=null;
  const id=document.getElementById("broadcast-watch-id")?.value.trim()||commentConnection.programId||state.lastProgramId||"";
  if(!id){toast("放送IDまたは番組URLを入力してください。");return;}
- toggleStageFullscreen(true);
  const button=document.querySelector("[data-live-video-open]");if(button)button.disabled=true;
  liveVideoState={open:true,status:"loading",programId:id,title:state.lastProgramTitle||"",message:"ニコニコ生放送の映像ページを読み込んでいます。"};
  updateBroadcastLivePanel();
@@ -3748,6 +3756,7 @@ if(b.hasAttribute("data-live-video-open")){
   }
   lastLiveVideoBoundsKey="";
   updateLiveVideoBounds();updateBroadcastLivePanel();
+  void enterStageFullscreenOnOpen();
  }catch(error){
   liveVideoState={open:false,status:"error",programId:id,message:error?.message||"放送画面を開けませんでした。"};
   updateBroadcastLivePanel();toast(liveVideoState.message);
