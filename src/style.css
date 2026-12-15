@@ -1402,7 +1402,7 @@ body{
 }
 
 
-/* alpha.101: STAGE fullscreen playback, broadcast end and live vote countdown */
+/* alpha.101: Broadcast end and live vote countdown */
 .broadcast-stage-end{
  display:inline-flex;align-items:center;justify-content:center;min-height:32px;
  padding:6px 11px;white-space:nowrap;border:1px solid #ad6570;
@@ -1412,21 +1412,6 @@ body{
 .broadcast-stage-end:not(:disabled):hover{background:#914859;border-color:#fa99a4}
 .broadcast-stage-end:disabled{opacity:.45;cursor:not-allowed}
 .broadcast-stage-end:focus-visible{outline:2px solid #ffd2d9;outline-offset:2px}
-#broadcast-stage:fullscreen,
-#broadcast-stage:-webkit-full-screen{
- width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;
- display:flex;flex-direction:column;margin:0;border:0;border-radius:0;
- background:#071424;overflow:hidden;
-}
-#broadcast-stage:fullscreen .broadcast-player-toolbar,
-#broadcast-stage:fullscreen .broadcast-stage-footer{flex:0 0 auto}
-#broadcast-stage:fullscreen .broadcast-player-body{
- flex:1 1 auto;min-height:0!important;max-height:none!important;height:auto!important;
-}
-#broadcast-stage:fullscreen .broadcast-video-slot{inset:0;position:absolute}
-#broadcast-stage:fullscreen .broadcast-video-placeholder{min-height:100%}
-#broadcast-stage:fullscreen .broadcast-player-actions{flex-wrap:wrap}
-#broadcast-stage::backdrop{background:#071424}
 .poll-repeat-countdown{
  padding:10px 12px;border:1px solid #375c6c;border-left:3px solid #4a8c9d;
  border-radius:9px;background:#11293c;color:#b8d1df;line-height:1.5;

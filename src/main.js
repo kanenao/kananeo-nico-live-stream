@@ -34,6 +34,9 @@ const { normalizeLiveViewBounds } = require("./live-view-layout");
 const {normalizeLiveZoomSettings,calculateLivePageZoomFactor}=require("./live-page-zoom");
 const {normalizeLiveViewMode,buildLiveWatchUrl,liveWatchZoomFactor}=require("./live-watch-mode");
 const {buildStagePlayerFocusScript}=require("./stage-player-focus");
+const {isStageWatchPage,stagePlaybackProbe}=require("./stage-native-playback");
+const {createIndependentLive}=require("./stage-independent-live");
+const {normalizeStageComment,normalizeStageCommentSettings,overlayScript}=require("./stage-comment-overlay");
 const { evaluateCommentRequest } = require("./request-policy");
 const { decideEnqueteResult } = require("./poll-engine");
 const { buildEnqueteRequest, mapEnqueteHttpError, parseEnqueteResultResponse } = require("./enquete-api");
@@ -88,6 +91,16 @@ let ownBroadcastMonitor=null;
 let autoExtensionMonitor=null;
 let registeredUserMonitor=null;
 let liveVideoView = null;
+let independentLive=null;
+let independentView=null;
+let stageCommentSettings=normalizeStageCommentSettings();
+let stageOverlayWindow=0,stageOverlayCount=0;
+function callStageOverlay(method,value){
+ const contents=independentView?.webContents;
+ if(!contents||contents.isDestroyed()||!independentLive||contents.getURL()!==independentLive.url)return;
+ if(!["configure","push"].includes(method))return;
+ void contents.executeJavaScript("window.__kananeoOverlay?."+method+"("+JSON.stringify(value)+")").catch(()=>{});
+}
 let liveVideoProgramId = "";
 let liveVideoZoomSettings={zoomMode:"auto",zoomPercent:70};
 let liveVideoDisplayMode="popup";
@@ -552,8 +565,10 @@ function notifyLiveVideoState(state) {
   }
 }
 
-function closeNiconicoLiveVideoView() {
+function closeNiconicoLiveVideoView(silent=false) {
   const view = liveVideoView;
+  const engine=independentLive;independentLive=null;independentView=null;
+  if(engine)void engine.close();
   if (!view) return {ok:true,closed:false};
   liveVideoView = null;
   liveVideoProgramId = "";
@@ -563,7 +578,7 @@ function closeNiconicoLiveVideoView() {
   try {
     if (view.webContents && !view.webContents.isDestroyed()) view.webContents.close();
   } catch {}
-  notifyLiveVideoState({status:"closed",programId:"",message:"放送画面を閉じました。"});
+  if(!silent)notifyLiveVideoState({status:"closed",programId:"",message:"放送画面を閉じました。"});
   return {ok:true,closed:true};
 }
 
@@ -603,6 +618,42 @@ function reloadNiconicoLiveVideo(){
  catch{return {ok:false,code:"RELOAD_FAILED",message:"放送画面を再読み込みできませんでした。"};}
 }
 
+async function openIndependentLiveView(programId){
+ if(independentView&&liveVideoView===independentView&&liveVideoProgramId===programId&&!independentView.webContents.isDestroyed())return {ok:true,programId,status:"loading"};
+ closeNiconicoLiveVideoView(true);
+ let view;
+ try{
+  view=new WebContentsView({webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,backgroundThrottling:false,autoplayPolicy:"no-user-gesture-required"}});
+  liveVideoView=independentView=view;liveVideoProgramId=programId;liveVideoDisplayMode="popup";
+  const contents=view.webContents;
+  view.setBackgroundColor("#05080c");view.setBorderRadius(8);view.setBounds({x:0,y:0,width:1,height:1});view.setVisible(false);
+  mainWindow.contentView.addChildView(view);contents.setAudioMuted(liveVideoMuted);
+  contents.setWindowOpenHandler(()=>({action:"deny"}));
+  contents.on("will-navigate",event=>event.preventDefault());
+  const current=()=>liveVideoView===view&&independentView===view&&!contents.isDestroyed();
+  const report=(status,message)=>{if(current())notifyLiveVideoState({status,programId,message});};
+  contents.on("media-started-playing",()=>report("ready","独自プレイヤーで映像を再生しています。"));
+  contents.on("did-start-loading",()=>report("loading","独自プレイヤーに接続しています。"));
+  contents.on("did-finish-load",()=>{
+   if(!current()||!independentLive||contents.getURL()!==independentLive.url)return;
+   void contents.executeJavaScript(overlayScript).then(()=>{if(current())callStageOverlay("configure",stageCommentSettings);}).catch(()=>{});
+  });
+  contents.on("did-fail-load",(_e,code,_desc,_url,mainFrame)=>{if(mainFrame&&code!==-3)report("error","独自プレイヤーを読み込めませんでした。");});
+  contents.on("render-process-gone",()=>{report("error","映像プレイヤーが終了しました。再読み込みしてください。");if(current()&&independentLive){void independentLive.close();independentLive=null;}});
+  contents.once("destroyed",()=>{if(liveVideoView===view)closeNiconicoLiveVideoView();});
+  report("loading","ニコニコ生放送の映像を取得しています。");
+  const cookies=await niconicoSession.cookies.get({url:NICONICO_HOME});
+  if(!current())return {ok:false,code:"CANCELLED"};
+  const engine=await createIndependentLive({programId,cookies,onError:message=>report("error",message)});
+  if(!current()){await engine.close();return {ok:false,code:"CANCELLED"};}
+  independentLive=engine;
+  void contents.loadURL(engine.url).catch(()=>report("error","独自プレイヤーを開けませんでした。"));
+  return {ok:true,programId,status:"loading",message:"独自プレイヤーに接続しています。"};
+ }catch{
+  if(view&&liveVideoView===view)closeNiconicoLiveVideoView(true);
+  return {ok:false,code:"INDEPENDENT_PLAYER_FAILED",message:"独自プレイヤーを起動できませんでした。"};
+ }
+}
 function openNiconicoLiveVideoView(input,mode) {
   let programId;
   try { programId = normalizeProgramId(input); }
@@ -614,7 +665,10 @@ function openNiconicoLiveVideoView(input,mode) {
   }
 
   const displayMode=normalizeLiveViewMode(mode);
-  const targetUrl = buildLiveWatchUrl(programId,displayMode);
+  if(displayMode==="popup")return openIndependentLiveView(programId);
+  if(independentView)closeNiconicoLiveVideoView(true);
+  // Official mode restores the previous compact Nico Live player URL.
+  const targetUrl = buildLiveWatchUrl(programId,"popup");
   if (!liveVideoView) {
     try {
       liveVideoView = new WebContentsView({
@@ -623,7 +677,8 @@ function openNiconicoLiveVideoView(input,mode) {
           contextIsolation:true,
           nodeIntegration:false,
           sandbox:true,
-          webSecurity:true
+          webSecurity:true,
+          backgroundThrottling:false
         }
       });
       liveVideoView.setBackgroundColor("#070b14");
@@ -634,6 +689,28 @@ function openNiconicoLiveVideoView(input,mode) {
 
       const contents = liveVideoView.webContents;
       contents.setAudioMuted(liveVideoMuted);
+      let playbackEpoch=0, playbackConfirmed=false, playbackProbePending=false;
+      contents.on("did-start-navigation",(_event,_url,isInPlace,isMainFrame)=>{
+        if(isMainFrame&&!isInPlace){playbackEpoch++;playbackConfirmed=false;}
+      });
+      async function confirmStagePlayback(){
+        if(playbackConfirmed||playbackProbePending||contents.isDestroyed()||liveVideoView?.webContents!==contents)return;
+        const programId=liveVideoProgramId, url=contents.getURL(), epoch=playbackEpoch;
+        if(!isStageWatchPage(url,programId))return;
+        playbackProbePending=true;
+        try{
+          const playing=await contents.executeJavaScript(stagePlaybackProbe);
+          if(playing===true&&epoch===playbackEpoch&&liveVideoView?.webContents===contents&&
+             !contents.isDestroyed()&&liveVideoProgramId===programId&&isStageWatchPage(contents.getURL(),programId)){
+            playbackConfirmed=true;
+            notifyLiveVideoState({status:"ready",programId,url:contents.getURL(),title:contents.getTitle()||"ニコニコ生放送",message:"映像の再生を確認しました。"});
+          }
+        }catch{}finally{playbackProbePending=false;}
+      }
+      const playbackTimer=setInterval(()=>{void confirmStagePlayback();},2000);
+      playbackTimer.unref?.();
+      contents.once("destroyed",()=>clearInterval(playbackTimer));
+      contents.on("media-started-playing",()=>{void confirmStagePlayback();});
       contents.setWindowOpenHandler(({url}) => {
         if (isTrustedNiconicoUrl(url)) return {action:"allow"};
         try { if (new URL(url).protocol === "https:") shell.openExternal(url); } catch {}
@@ -653,19 +730,24 @@ function openNiconicoLiveVideoView(input,mode) {
           });
         }
       });
+      function focusOfficialStage(){
+        if(liveVideoView?.webContents!==contents||independentView||contents.isDestroyed())return;
+        if(!isStageWatchPage(contents.getURL(),liveVideoProgramId))return;
+        void contents.executeJavaScript(buildStagePlayerFocusScript()).catch(()=>{});
+      }
+      // Install the player-only layout at DOM readiness, not after all assets load.
+      contents.on("dom-ready",focusOfficialStage);
       contents.on("did-finish-load",() => {
         if (liveVideoView?.webContents === contents) {
           // Page navigation can reset Chromium's zoom; restore the stored fit policy.
           applyNiconicoLiveVideoZoom(liveVideoView.getBounds()?.width);
-          // Only on official watch pages and only in the reversible popup mode.
-          const url=new URL(contents.getURL());
-          if(liveVideoDisplayMode==="popup"&&url.protocol==="https:"&&["live.nicovideo.jp","live2.nicovideo.jp"].includes(url.hostname)&&/^\/watch\/lv\d{1,20}\/?$/.test(url.pathname)){
-            void contents.executeJavaScript(buildStagePlayerFocusScript()).catch(()=>{});
-          }
+          focusOfficialStage();
           notifyLiveVideoState({
             status:"ready",programId:liveVideoProgramId,
-            url:contents.getURL(),title:contents.getTitle() || "ニコニコ生放送"
+            url:contents.getURL(),title:contents.getTitle() || "ニコニコ生放送",
+            message:playbackConfirmed?"映像の再生を確認しました。":"公式視聴ページを表示しました。映像の再生を待っています。"
           });
+          void confirmStagePlayback();
         }
       });
       contents.on("render-process-gone",(_event,details) => {
@@ -686,7 +768,7 @@ function openNiconicoLiveVideoView(input,mode) {
     }
   }
 
-  liveVideoDisplayMode=displayMode;
+  liveVideoDisplayMode="popup";
   applyNiconicoLiveVideoZoom(liveVideoView.getBounds()?.width);
   if (liveVideoProgramId !== programId || liveVideoView.webContents.getURL() !== targetUrl) {
     liveVideoProgramId = programId;
@@ -2556,6 +2638,18 @@ function registerIpcHandlers() {
     if(event.sender!==mainWindow?.webContents) return {ok:false,code:"FORBIDDEN",message:"この操作は許可されていません。"};
     if(typeof input!=="string"||input.length>512) return {ok:false,code:"INVALID_INPUT",message:"放送IDを確認してください。"};
     return openNiconicoLiveVideoView(input,mode);
+  });
+  ipcMain.on("niconico:stage-comment-settings",(event,value)=>{
+    if(event.sender!==mainWindow?.webContents)return;
+    stageCommentSettings=normalizeStageCommentSettings(value||{});
+    callStageOverlay("configure",stageCommentSettings);
+  });
+  ipcMain.on("niconico:stage-comment",(event,programId,value)=>{
+    if(event.sender!==mainWindow?.webContents||!stageCommentSettings.enabled||!independentView||programId!==liveVideoProgramId||programId!==commentProgramId)return;
+    const comment=normalizeStageComment(value);if(!comment)return;
+    const now=Date.now();if(now-stageOverlayWindow>=1000){stageOverlayWindow=now;stageOverlayCount=0;}
+    if(++stageOverlayCount>30)return;
+    callStageOverlay("push",comment);
   });
   ipcMain.on("niconico:live-view-bounds",(event,input)=>{
     if(event.sender!==mainWindow?.webContents) return;
