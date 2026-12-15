@@ -34,6 +34,7 @@ const { normalizeLiveViewBounds } = require("./live-view-layout");
 const {normalizeLiveZoomSettings,calculateLivePageZoomFactor}=require("./live-page-zoom");
 const {normalizeLiveViewMode,buildLiveWatchUrl,liveWatchZoomFactor}=require("./live-watch-mode");
 const {buildStagePlayerFocusScript}=require("./stage-player-focus");
+const {isStageWatchPage,stagePlaybackProbe}=require("./stage-native-playback");
 const { evaluateCommentRequest } = require("./request-policy");
 const { decideEnqueteResult } = require("./poll-engine");
 const { buildEnqueteRequest, mapEnqueteHttpError, parseEnqueteResultResponse } = require("./enquete-api");
@@ -623,7 +624,8 @@ function openNiconicoLiveVideoView(input,mode) {
           contextIsolation:true,
           nodeIntegration:false,
           sandbox:true,
-          webSecurity:true
+          webSecurity:true,
+          backgroundThrottling:false
         }
       });
       liveVideoView.setBackgroundColor("#070b14");
@@ -634,6 +636,28 @@ function openNiconicoLiveVideoView(input,mode) {
 
       const contents = liveVideoView.webContents;
       contents.setAudioMuted(liveVideoMuted);
+      let playbackEpoch=0, playbackConfirmed=false, playbackProbePending=false;
+      contents.on("did-start-navigation",(_event,_url,isInPlace,isMainFrame)=>{
+        if(isMainFrame&&!isInPlace){playbackEpoch++;playbackConfirmed=false;}
+      });
+      async function confirmStagePlayback(){
+        if(playbackConfirmed||playbackProbePending||contents.isDestroyed()||liveVideoView?.webContents!==contents)return;
+        const programId=liveVideoProgramId, url=contents.getURL(), epoch=playbackEpoch;
+        if(!isStageWatchPage(url,programId))return;
+        playbackProbePending=true;
+        try{
+          const playing=await contents.executeJavaScript(stagePlaybackProbe);
+          if(playing===true&&epoch===playbackEpoch&&liveVideoView?.webContents===contents&&
+             !contents.isDestroyed()&&liveVideoProgramId===programId&&isStageWatchPage(contents.getURL(),programId)){
+            playbackConfirmed=true;
+            notifyLiveVideoState({status:"ready",programId,url:contents.getURL(),title:contents.getTitle()||"ニコニコ生放送",message:"映像の再生を確認しました。"});
+          }
+        }catch{}finally{playbackProbePending=false;}
+      }
+      const playbackTimer=setInterval(()=>{void confirmStagePlayback();},2000);
+      playbackTimer.unref?.();
+      contents.once("destroyed",()=>clearInterval(playbackTimer));
+      contents.on("media-started-playing",()=>{void confirmStagePlayback();});
       contents.setWindowOpenHandler(({url}) => {
         if (isTrustedNiconicoUrl(url)) return {action:"allow"};
         try { if (new URL(url).protocol === "https:") shell.openExternal(url); } catch {}
@@ -664,8 +688,10 @@ function openNiconicoLiveVideoView(input,mode) {
           }
           notifyLiveVideoState({
             status:"ready",programId:liveVideoProgramId,
-            url:contents.getURL(),title:contents.getTitle() || "ニコニコ生放送"
+            url:contents.getURL(),title:contents.getTitle() || "ニコニコ生放送",
+            message:playbackConfirmed?"映像の再生を確認しました。":"公式視聴ページを表示しました。映像の再生を待っています。"
           });
+          void confirmStagePlayback();
         }
       });
       contents.on("render-process-gone",(_event,details) => {
