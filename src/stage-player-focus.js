@@ -7,6 +7,7 @@ function installStagePlayerFocus(){
  window.__kananeoStageFocusInstalled=true;
  const mark="data-kananeo-stage-focus";
  const styleId="kananeo-stage-focus-style";
+ const videoMark="data-kananeo-stage-video";
  const candidates='[data-player-layout],[data-testid="player-container"],[data-testid="video-player"],[data-testid="live-player"],[class*="PlayerContainer"],[class*="VideoPlayerContainer"],[class*="LivePlayerContainer"]';
  let root=null,video=null;
  const rejected=new WeakMap();
@@ -17,6 +18,7 @@ function installStagePlayerFocus(){
  }
  function restore(){
   if(root)root.removeAttribute(mark);
+  if(video)video.removeAttribute(videoMark);
   document.getElementById(styleId)?.remove();
   root=null;video=null;
  }
@@ -55,13 +57,20 @@ function installStagePlayerFocus(){
    return hit&&(hit===el||el.contains(hit));
   });
  }
+ function videoCentered(v){
+  const w=window.innerWidth,h=window.innerHeight,r=v.getBoundingClientRect();
+  if(!(w>0&&h>0))return false;
+  return Math.abs(r.left+r.width/2-w/2)<=Math.max(4,w*.025)&&
+    Math.abs(r.top+r.height/2-h/2)<=Math.max(4,h*.025)&&
+    r.width>=w*.9&&r.height>=h*.9;
+ }
  function tick(){
   if(!here()){restore();return;}
   if(root&&(!root.isConnected||!video?.isConnected||!root.contains(video)||video.ended)){restore();}
   if(root){
    // Preserve intentional pause, but roll back if the native layout is
    // obscured, clipped or no longer covers the viewport.
-   if(!coversViewport(root)||!visible(video)){
+   if(!coversViewport(root)||!visible(video)||!videoCentered(video)){
     rejected.set(root,viewportKey());
     restore();
    }
@@ -72,10 +81,10 @@ function installStagePlayerFocus(){
   const css=document.createElement("style");css.id=styleId;
   css.textContent=`
    [${mark}]{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;margin:0!important;border-radius:0!important;z-index:2147483646!important;background:#000!important;overflow:hidden!important}
-   [${mark}] video{object-fit:contain!important}
+   [${mark}] [${videoMark}]{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;margin:0!important;object-fit:contain!important;object-position:center center!important}
   `;
   (document.head||document.documentElement).appendChild(css);
-  root=found.root;video=found.video;root.setAttribute(mark,"");
+  root=found.root;video=found.video;root.setAttribute(mark,"");video.setAttribute(videoMark,"");
   // Verify after browser layout. A failure returns to the untouched
   // official popup, rather than repeatedly flashing a broken overlay.
   requestAnimationFrame(()=>{if(root===found.root&&video===found.video)tick();});
