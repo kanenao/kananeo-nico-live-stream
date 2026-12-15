@@ -2636,15 +2636,6 @@ function registerIpcHandlers() {
     if(typeof input!=="string"||input.length>512) return {ok:false,code:"INVALID_INPUT",message:"放送IDを確認してください。"};
     return openNiconicoLiveVideoView(input,mode);
   });
-  // Trusted local renderer only; monitor events have no mouse gesture.
-  ipcMain.handle("niconico:live-view-fullscreen",async event=>{
-    if(event.sender!==mainWindow?.webContents||!liveVideoView||mainWindow.isDestroyed())return {ok:false,code:"FORBIDDEN"};
-    try{
-      const ok=await event.sender.executeJavaScript(
-        "(async()=>{const stage=document.getElementById('broadcast-stage');if(!stage)return false;if(document.fullscreenElement===stage)return true;if(document.fullscreenElement)return false;await stage.requestFullscreen();return document.fullscreenElement===stage;})()",true);
-      return {ok:ok===true};
-    }catch{return {ok:false,code:"FULLSCREEN_FAILED"};}
-  });
   ipcMain.on("niconico:stage-comment-settings",(event,value)=>{
     if(event.sender!==mainWindow?.webContents)return;
     stageCommentSettings=normalizeStageCommentSettings(value||{});
