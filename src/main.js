@@ -730,15 +730,18 @@ function openNiconicoLiveVideoView(input,mode) {
           });
         }
       });
+      function focusOfficialStage(){
+        if(liveVideoView?.webContents!==contents||independentView||contents.isDestroyed())return;
+        if(!isStageWatchPage(contents.getURL(),liveVideoProgramId))return;
+        void contents.executeJavaScript(buildStagePlayerFocusScript()).catch(()=>{});
+      }
+      // Install the player-only layout at DOM readiness, not after all assets load.
+      contents.on("dom-ready",focusOfficialStage);
       contents.on("did-finish-load",() => {
         if (liveVideoView?.webContents === contents) {
           // Page navigation can reset Chromium's zoom; restore the stored fit policy.
           applyNiconicoLiveVideoZoom(liveVideoView.getBounds()?.width);
-          // Only on official watch pages and only in the reversible popup mode.
-          const url=new URL(contents.getURL());
-          if(liveVideoDisplayMode==="popup"&&url.protocol==="https:"&&["live.nicovideo.jp","live2.nicovideo.jp"].includes(url.hostname)&&/^\/watch\/lv\d{1,20}\/?$/.test(url.pathname)){
-            void contents.executeJavaScript(buildStagePlayerFocusScript()).catch(()=>{});
-          }
+          focusOfficialStage();
           notifyLiveVideoState({
             status:"ready",programId:liveVideoProgramId,
             url:contents.getURL(),title:contents.getTitle() || "ニコニコ生放送",
