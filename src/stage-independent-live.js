@@ -10,7 +10,7 @@ function playbackArgs(programId,cookieFile){
  return ["--no-config","--loglevel","error",...(cookieFile?["--http-cookies-file",cookieFile]:[]),"--stdout","https://live.nicovideo.jp/watch/"+programId,"best"];
 }
 const ffmpegArgs=["-hide_banner","-loglevel","error","-i","pipe:0","-map","0:v:0","-map","0:a:0?","-vf","scale=-2:trunc(min(ih\\,720)/2)*2","-c:v","libvpx","-deadline","realtime","-cpu-used","6","-b:v","1800k","-c:a","libopus","-f","webm","-live","1","-cluster_time_limit","1000","pipe:1"];
-const html='<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>STAGE / 01 独自プレイヤー</title><style>html,body{width:100%;height:100%;margin:0;background:#05080c;overflow:hidden}video{width:100%;height:100%;object-fit:contain;object-position:center;display:block}</style><video autoplay playsinline controls src="media"></video></html>';
+const html='<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>STAGE / 01 独自プレイヤー</title><style>html,body{width:100%;height:100%;margin:0;background:#05080c;overflow:hidden}video{width:100%;height:100%;object-fit:contain;object-position:center;display:block}video::-webkit-media-controls-fullscreen-button{display:none}</style><video autoplay playsinline controls src="media"></video></html>';
 async function createIndependentLive({programId,cookies=[],onError=()=>{},spawnProcess=spawn}){
  playbackArgs(programId);
  let dir=null,cookieFile=null,closed=false,active=null,server;
