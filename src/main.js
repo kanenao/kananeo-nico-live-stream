@@ -36,6 +36,7 @@ const {normalizeLiveViewMode,buildLiveWatchUrl,liveWatchZoomFactor}=require("./l
 const {buildStagePlayerFocusScript}=require("./stage-player-focus");
 const {isStageWatchPage,stagePlaybackProbe}=require("./stage-native-playback");
 const {createIndependentLive}=require("./stage-independent-live");
+const {normalizeStageComment,normalizeStageCommentSettings,overlayScript}=require("./stage-comment-overlay");
 const { evaluateCommentRequest } = require("./request-policy");
 const { decideEnqueteResult } = require("./poll-engine");
 const { buildEnqueteRequest, mapEnqueteHttpError, parseEnqueteResultResponse } = require("./enquete-api");
@@ -92,6 +93,14 @@ let registeredUserMonitor=null;
 let liveVideoView = null;
 let independentLive=null;
 let independentView=null;
+let stageCommentSettings=normalizeStageCommentSettings();
+let stageOverlayWindow=0,stageOverlayCount=0;
+function callStageOverlay(method,value){
+ const contents=independentView?.webContents;
+ if(!contents||contents.isDestroyed()||!independentLive||contents.getURL()!==independentLive.url)return;
+ if(!["configure","push"].includes(method))return;
+ void contents.executeJavaScript("window.__kananeoOverlay?."+method+"("+JSON.stringify(value)+")").catch(()=>{});
+}
 let liveVideoProgramId = "";
 let liveVideoZoomSettings={zoomMode:"auto",zoomPercent:70};
 let liveVideoDisplayMode="popup";
@@ -625,6 +634,10 @@ async function openIndependentLiveView(programId){
   const report=(status,message)=>{if(current())notifyLiveVideoState({status,programId,message});};
   contents.on("media-started-playing",()=>report("ready","独自プレイヤーで映像を再生しています。"));
   contents.on("did-start-loading",()=>report("loading","独自プレイヤーに接続しています。"));
+  contents.on("did-finish-load",()=>{
+   if(!current()||!independentLive||contents.getURL()!==independentLive.url)return;
+   void contents.executeJavaScript(overlayScript).then(()=>{if(current())callStageOverlay("configure",stageCommentSettings);}).catch(()=>{});
+  });
   contents.on("did-fail-load",(_e,code,_desc,_url,mainFrame)=>{if(mainFrame&&code!==-3)report("error","独自プレイヤーを読み込めませんでした。");});
   contents.on("render-process-gone",()=>{report("error","映像プレイヤーが終了しました。再読み込みしてください。");if(current()&&independentLive){void independentLive.close();independentLive=null;}});
   contents.once("destroyed",()=>{if(liveVideoView===view)closeNiconicoLiveVideoView();});
@@ -654,7 +667,8 @@ function openNiconicoLiveVideoView(input,mode) {
   const displayMode=normalizeLiveViewMode(mode);
   if(displayMode==="popup")return openIndependentLiveView(programId);
   if(independentView)closeNiconicoLiveVideoView(true);
-  const targetUrl = buildLiveWatchUrl(programId,displayMode);
+  // Official mode restores the previous compact Nico Live player URL.
+  const targetUrl = buildLiveWatchUrl(programId,"popup");
   if (!liveVideoView) {
     try {
       liveVideoView = new WebContentsView({
@@ -751,7 +765,7 @@ function openNiconicoLiveVideoView(input,mode) {
     }
   }
 
-  liveVideoDisplayMode=displayMode;
+  liveVideoDisplayMode="popup";
   applyNiconicoLiveVideoZoom(liveVideoView.getBounds()?.width);
   if (liveVideoProgramId !== programId || liveVideoView.webContents.getURL() !== targetUrl) {
     liveVideoProgramId = programId;
@@ -2630,6 +2644,18 @@ function registerIpcHandlers() {
         "(async()=>{const stage=document.getElementById('broadcast-stage');if(!stage)return false;if(document.fullscreenElement===stage)return true;if(document.fullscreenElement)return false;await stage.requestFullscreen();return document.fullscreenElement===stage;})()",true);
       return {ok:ok===true};
     }catch{return {ok:false,code:"FULLSCREEN_FAILED"};}
+  });
+  ipcMain.on("niconico:stage-comment-settings",(event,value)=>{
+    if(event.sender!==mainWindow?.webContents)return;
+    stageCommentSettings=normalizeStageCommentSettings(value||{});
+    callStageOverlay("configure",stageCommentSettings);
+  });
+  ipcMain.on("niconico:stage-comment",(event,programId,value)=>{
+    if(event.sender!==mainWindow?.webContents||!stageCommentSettings.enabled||!independentView||programId!==liveVideoProgramId||programId!==commentProgramId)return;
+    const comment=normalizeStageComment(value);if(!comment)return;
+    const now=Date.now();if(now-stageOverlayWindow>=1000){stageOverlayWindow=now;stageOverlayCount=0;}
+    if(++stageOverlayCount>30)return;
+    callStageOverlay("push",comment);
   });
   ipcMain.on("niconico:live-view-bounds",(event,input)=>{
     if(event.sender!==mainWindow?.webContents) return;
