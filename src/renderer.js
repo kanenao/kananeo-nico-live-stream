@@ -75,7 +75,7 @@ async function switchStageMode(mode){
   const result=await window.kananeoApp.niconico.openLiveVideo(id,next);
   if(!result?.ok)throw new Error(result?.message||"プレイヤーを切り替えられませんでした。");
   lastLiveVideoBoundsKey="";updateLiveVideoBounds();updateBroadcastLivePanel();
-  void enterStageFullscreenOnOpen();
+  onStagePlaybackOpened();
   saveStageOverlay();ensureStageComments();
  }catch(error){toast(error?.message||"プレイヤー切替に失敗しました。");}
  finally{stageModeSwitching=false;updateBroadcastLivePanel();}
@@ -565,7 +565,7 @@ async function maybeOpenOwnLiveStage(info){
   if(liveVideoState.open&&liveVideoState.programId===programId){
    lastLiveVideoBoundsKey="";
    updateLiveVideoBounds();updateBroadcastLivePanel();
-   if(decision==="open")void enterStageFullscreenOnOpen();
+   if(decision==="open")onStagePlaybackOpened();
   }
  }catch(error){
   if(liveVideoState.programId===programId&&liveVideoState.open){
@@ -607,7 +607,7 @@ async function handleOwnBroadcastLive(info){
  if(state.liveVideoDisplayMode==="normal"&&state.streamMonitor.autoVideo&&!liveVideoState.open){
   autoStageOwner=null;
   const result=await window.kananeoApp.niconico.openLiveVideo(programId,state.liveVideoDisplayMode);
-  if(result?.ok){liveVideoState={open:true,status:"loading",programId,message:"自分の放送画面を表示しています。"};page="broadcast";render();void enterStageFullscreenOnOpen();}
+  if(result?.ok){liveVideoState={open:true,status:"loading",programId,message:"自分の放送画面を表示しています。"};page="broadcast";render();onStagePlaybackOpened();}
  }
  if(page==="monitor"){renderStreamMonitorUi();renderRankingMonitorUi();}
 }
@@ -779,7 +779,7 @@ async function onRegisteredUserLive(info){
   const result=await window.kananeoApp.niconico.openLiveVideo(id,state.liveVideoDisplayMode);
   if(result?.ok){
    liveVideoState={open:true,status:"loading",programId:id,message:"登録ユーザーの放送映像を表示しています。"};
-   state.lastProgramId=id;state.lastProgramTitle=info.title||id;save();render();void enterStageFullscreenOnOpen();
+   state.lastProgramId=id;state.lastProgramTitle=info.title||id;save();render();onStagePlaybackOpened();
   }
  }
  if(state.streamMonitor.autoComments){
@@ -1209,7 +1209,7 @@ panel("受信コメント",'<span id="comment-count">'+receivedComments.length+'
  '<article class="broadcast-connect-card broadcast-watch-setup"><div class="broadcast-connect-heading"><b>視聴先・表示設定</b><span class="broadcast-connect-tag">PLAYER</span></div>'+
  '<div class="broadcast-connect-controls"><label>放送ID / 番組URL<input class="input" id="broadcast-watch-id" value="'+esc(programId)+'" placeholder="lv123456789 または番組URL" maxlength="512"></label>'+
  '<label>表示倍率<select class="input" id="broadcast-video-zoom"><option value="auto" '+(state.liveVideoZoom.zoomMode==="auto"?"selected":"")+'>自動調整</option>'+[40,50,60,70,80,90,100,110,125].map(value=>'<option value="'+value+'" '+(state.liveVideoZoom.zoomMode==="manual"&&state.liveVideoZoom.zoomPercent===value?"selected":"")+'>'+value+'%</option>').join("")+'</select></label></div>'+
- '<label>視聴画面<select class="input" id="broadcast-video-display-mode"><option value="popup" '+(state.liveVideoDisplayMode!=="normal"?"selected":"")+ '>独自プレイヤー（流れるコメント対応）</option><option value="normal" '+(state.liveVideoDisplayMode==="normal"?"selected":"")+ '>ニコ生公式プレイヤー（全画面）</option></select></label>'+
+ '<label>視聴画面<select class="input" id="broadcast-video-display-mode"><option value="popup" '+(state.liveVideoDisplayMode!=="normal"?"selected":"")+ '>独自プレイヤー（流れるコメント対応）</option><option value="normal" '+(state.liveVideoDisplayMode==="normal"?"selected":"")+ '>ニコ生公式プレイヤー</option></select></label>'+
  '<label>コメント表示<select class="input" id="stage-overlay-delay">'+[0,2,5,10,15,20,30].map(v=>'<option value="'+v+'" '+(stageOverlaySettings.delay===v?"selected":"")+'>'+v+'秒遅延</option>').join("")+'</select></label>'+
  '<label>コメント速度<select class="input" id="stage-overlay-duration">'+[4,7,10,12].map(v=>'<option value="'+v+'" '+(stageOverlaySettings.duration===v?"selected":"")+'>'+v+'秒</option>').join("")+'</select></label>'+
  '<label>コメント不透明度<select class="input" id="stage-overlay-opacity">'+[.3,.5,.7,1].map(v=>'<option value="'+v+'" '+(stageOverlaySettings.opacity===v?"selected":"")+'>'+Math.round(v*100)+'%</option>').join("")+'</select></label>'+
@@ -1227,7 +1227,6 @@ panel("受信コメント",'<span id="comment-count">'+receivedComments.length+'
  '<button type="button" class="broadcast-icon-button" data-broadcast-comment-start title="コメント受信を開始" aria-label="コメント受信を開始">▤</button>'+
  '<button type="button" class="broadcast-icon-button" data-stage-mode-switch title="独自・公式プレイヤー切替">'+(state.liveVideoDisplayMode==="normal"?"公式":"独自")+'</button>'+
  '<button type="button" class="broadcast-icon-button" data-stage-overlay-toggle title="流れるコメント表示切替">'+(stageOverlaySettings.enabled?"コメON":"コメOFF")+'</button>'+
- '<button type="button" class="broadcast-icon-button" data-stage-fullscreen title="STAGEを全画面で表示・解除" aria-label="STAGEを全画面で表示・解除">⛶</button>'+
  '<button type="button" class="broadcast-icon-button play" data-live-video-open '+(liveVideoState.open?"disabled":"")+' title="放送画面を表示" aria-label="放送画面を表示">▶</button>'+
  '<button type="button" class="broadcast-icon-button" data-live-video-reload '+(!liveVideoState.open?"disabled":"")+' title="放送画面を更新" aria-label="放送画面を更新">↻</button>'+
  '<button type="button" class="broadcast-stage-end" data-broadcast-program-end '+(!nicoStatus.authenticated||!/^lv\d{1,20}$/i.test(programId)?"disabled":"")+' title="自分の放送を終了" aria-label="自分の放送を終了">■ 放送終了</button>'+
@@ -2850,27 +2849,11 @@ function updateBroadcastLivePanel(){
  const overlayButton=document.querySelector("[data-stage-overlay-toggle]");if(overlayButton){overlayButton.disabled=state.liveVideoDisplayMode==="normal";overlayButton.textContent=stageOverlaySettings.enabled?"コメON":"コメOFF";overlayButton.setAttribute("aria-pressed",String(stageOverlaySettings.enabled));}
  updateBroadcastOverview();
 }
-async function enterStageFullscreenOnOpen(){
+function onStagePlaybackOpened(){
  if(page!=="broadcast"||!liveVideoState.open)return;
- if(document.fullscreenElement){saveStageOverlay();ensureStageComments();return;}
- try{
-  await window.kananeoApp.niconico.enterLiveVideoFullscreen();
-  saveStageOverlay();ensureStageComments();
- }catch{}
+ saveStageOverlay();ensureStageComments();
  lastLiveVideoBoundsKey="";
  scheduleLiveVideoLayout();
-}
-function toggleStageFullscreen(automatic=false){
- const stage=document.getElementById("broadcast-stage");
- if(!stage||typeof stage.requestFullscreen!=="function")return;
- try{
-  if(document.fullscreenElement===stage){
-   if(!automatic&&document.exitFullscreen)void document.exitFullscreen().catch(()=>{});
-   return;
-  }
-  const task=stage.requestFullscreen();
-  if(task?.catch)void task.catch(()=>{if(!automatic)toast("STAGEを全画面にできませんでした。");});
- }catch{if(!automatic)toast("STAGEを全画面にできませんでした。");}
 }
 function applyLiveVideoState(state){
  if(!state||typeof state!=="object")return;
@@ -3788,7 +3771,6 @@ if(b.hasAttribute("data-broadcast-comment-clear")){
 }
 if(b.hasAttribute("data-stage-mode-switch")){await switchStageMode(state.liveVideoDisplayMode==="normal"?"popup":"normal");return;}
 if(b.hasAttribute("data-stage-overlay-toggle")){stageOverlaySettings.enabled=!stageOverlaySettings.enabled;saveStageOverlay();ensureStageComments();return;}
-if(b.hasAttribute("data-stage-fullscreen")){toggleStageFullscreen();return;}
 if(b.hasAttribute("data-live-video-open")){
  autoStageOwner=null;
  const id=document.getElementById("broadcast-watch-id")?.value.trim()||commentConnection.programId||state.lastProgramId||"";
@@ -3806,7 +3788,7 @@ if(b.hasAttribute("data-live-video-open")){
   }
   lastLiveVideoBoundsKey="";
   updateLiveVideoBounds();updateBroadcastLivePanel();
-  void enterStageFullscreenOnOpen();
+  onStagePlaybackOpened();
  }catch(error){
   liveVideoState={open:false,status:"error",programId:id,message:error?.message||"放送画面を開けませんでした。"};
   updateBroadcastLivePanel();toast(liveVideoState.message);
@@ -3815,7 +3797,6 @@ if(b.hasAttribute("data-live-video-open")){
 }
 if(b.hasAttribute("data-live-video-close")){
  autoStageOwner=null;
- if(document.fullscreenElement?.id==="broadcast-stage"&&document.exitFullscreen)void document.exitFullscreen().catch(()=>{});
  const result=await window.kananeoApp.niconico.closeLiveVideo();
  if(result?.ok){liveVideoState={open:false,status:"closed",programId:"",title:"",message:"放送画面を閉じました。"};lastLiveVideoBoundsKey="";updateBroadcastLivePanel();updateLiveVideoBounds();}
  else toast(result?.message||"放送画面を閉じられませんでした。");
@@ -4219,7 +4200,6 @@ document.addEventListener("change",e=>{
 document.addEventListener("change",e=>{if(e.target.id==="earthquake-notice-enabled"){state.earthquakeNotice.enabled=e.target.checked;earthquakeNoticeRuntime.generation++;earthquakeNoticeRuntime.initialized=false;earthquakeNoticeRuntime.nextCheckAt=0;earthquakeNoticeRuntime.message=e.target.checked?"地震情報を初期同期しています。":"地震情報の自動通知はOFFです。";save();renderEarthquakeNoticeUi();if(e.target.checked)void runEarthquakeNoticeCheck(true,false);}if(e.target.id==="earthquake-notice-scale"){state.earthquakeNotice.minScale=window.KananeoEarthquakeNotice.normalizeScale(e.target.value)||30;save();renderEarthquakeNoticeUi();}if(e.target.id==="earthquake-notice-interval"){state.earthquakeNotice.intervalSeconds=[30,60,120,300].includes(Number(e.target.value))?Number(e.target.value):60;save();earthquakeNoticeRuntime.nextCheckAt=Date.now()+state.earthquakeNotice.intervalSeconds*1000;renderEarthquakeNoticeUi();}});
 document.addEventListener("change",e=>{if(e.target.id==="ranking-monitor-enabled"){state.rankingMonitor.enabled=e.target.checked;save();rankingMonitorRuntime.nextCheckAt=0;rankingMonitorRuntime.message=e.target.checked?"ランキング監視を開始しました。":"ランキング監視を停止しました。";renderRankingMonitorUi();if(e.target.checked)void runRankingMonitorCheck(true);}if(e.target.id==="ranking-monitor-interval"){state.rankingMonitor.intervalSeconds=[60,90,120,300].includes(Number(e.target.value))?Number(e.target.value):60;save();rankingMonitorRuntime.nextCheckAt=0;renderRankingMonitorUi();if(state.rankingMonitor.enabled)void runRankingMonitorCheck(true);}});
 document.addEventListener("change",e=>{if(e.target.id==="release-history-type"){releaseHistoryState.type=e.target.value;renderReleaseHistoryRows();}if(e.target.id==="stream-monitor-interval"||e.target.id==="stream-monitor-auto-comments"){if(e.target.id==="stream-monitor-interval")state.streamMonitor.intervalSeconds=Number(e.target.value)||60;else state.streamMonitor.autoComments=e.target.checked;save();}if(e.target.id==="remote-audit-notification-enabled"){const enabled=e.target.checked;void window.kananeoApp.remote.setNotificationSettings({enabled}).then(result=>{if(result?.ok){remoteAuditNotificationEnabled=enabled;toast(enabled?"異常アクセス通知をONにしました。":"異常アクセス通知をOFFにしました。");}else{e.target.checked=remoteAuditNotificationEnabled;toast(result?.message||"通知設定を保存できませんでした。");}}).catch(()=>{e.target.checked=remoteAuditNotificationEnabled;toast("通知設定を保存できませんでした。");});}});
-document.addEventListener("fullscreenchange",()=>{lastLiveVideoBoundsKey="";requestAnimationFrame(updateLiveVideoBounds);});
 window.addEventListener("resize",()=>{lastLiveVideoBoundsKey="";updateLiveVideoBounds();});
 document.addEventListener("change",e=>{if(e.target.id==="broadcast-comment-type"){broadcastCommentType=e.target.value;renderBroadcastComments();}if(e.target.id==="library-sort"){librarySort=e.target.value;renderVideoLibraryRows();}if(e.target.id==="library-source"){librarySource=e.target.value;renderVideoLibraryRows();}});
 document.addEventListener("change",e=>{if(e.target.matches("[data-library-source-check]")){const id=e.target.dataset.librarySourceCheck;if(e.target.checked)librarySourceSelected.add(id);else librarySourceSelected.delete(id);const count=document.getElementById("library-source-selection-count");if(count)count.textContent=librarySourceSelected.size+" 件を選択中";const button=document.querySelector("[data-library-source-import]");if(button){button.disabled=librarySourceSelected.size===0;button.textContent="選択した "+librarySourceSelected.size+" 件を取り込む";}}});
