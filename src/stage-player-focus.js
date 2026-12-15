@@ -11,7 +11,7 @@ function installStagePlayerFocus(){
  const candidates='[data-player-layout],[data-testid="player-container"],[data-testid="video-player"],[data-testid="live-player"],[class*="PlayerContainer"],[class*="VideoPlayerContainer"],[class*="LivePlayerContainer"]';
  let root=null,video=null;
  const rejected=new WeakMap();
- const viewportKey=()=>[window.innerWidth,window.innerHeight].join("x");
+ const viewportKey=v=>[window.innerWidth,window.innerHeight,v?.readyState>=2?"ready":"loading"].join("x");
  function visible(el){
   const r=el.getBoundingClientRect(),s=getComputedStyle(el);
   return r.width>=120&&r.height>=68&&s.display!=="none"&&s.visibility!=="hidden";
@@ -23,12 +23,14 @@ function installStagePlayerFocus(){
   root=null;video=null;
  }
  function selectPlayer(){
-  const playing=[...document.querySelectorAll("video")].filter(v=>v.readyState>=2&&!v.paused&&!v.ended&&v.videoWidth>0&&visible(v));
-  playing.sort((a,b)=>{const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return y.width*y.height-x.width*x.height;});
-  for(const v of playing){
+  // Focus an identifiable official player as soon as its video element exists.
+  // Metadata, playback and a user click are not prerequisites.
+  const videos=[...document.querySelectorAll("video")].filter(v=>!v.ended&&visible(v));
+  videos.sort((a,b)=>{const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return Number(b.readyState>=2)-Number(a.readyState>=2)||y.width*y.height-x.width*x.height;});
+  for(const v of videos){
    const candidate=v.closest(candidates);
    if(!candidate||candidate===document.body||candidate===document.documentElement||!visible(candidate))continue;
-   if(rejected.get(candidate)===viewportKey())continue;
+   if(rejected.get(candidate)===viewportKey(v))continue;
    if(candidate.querySelector("header,nav,main,[role=banner]"))continue;
    const r=candidate.getBoundingClientRect(),vr=v.getBoundingClientRect();
    if(vr.width*vr.height<r.width*r.height*0.25)continue;
@@ -71,7 +73,7 @@ function installStagePlayerFocus(){
    // Preserve intentional pause, but roll back if the native layout is
    // obscured, clipped or no longer covers the viewport.
    if(!coversViewport(root)||!visible(video)||!videoCentered(video)){
-    rejected.set(root,viewportKey());
+    rejected.set(root,viewportKey(video));
     restore();
    }
    return;
@@ -89,9 +91,23 @@ function installStagePlayerFocus(){
   // official popup, rather than repeatedly flashing a broken overlay.
   requestAnimationFrame(()=>{if(root===found.root&&video===found.video)tick();});
  }
- // Poll at a low rate so delayed media and replacement nodes are handled.
- // Each document owns its own timer; navigation disposes of it.
- setInterval(tick,1000);tick();
+ // Observe player insertion promptly instead of waiting for playback or a
+ // one-second poll. Coalesce mutations into one animation frame.
+ let scheduled=false;
+ function schedule(){
+  if(scheduled)return;
+  scheduled=true;
+  requestAnimationFrame(()=>{scheduled=false;tick();});
+ }
+ if(typeof MutationObserver==="function"){
+  const observer=new MutationObserver(schedule);
+  observer.observe(document.documentElement,{childList:true,subtree:true});
+ }
+ // Also handle media-state and layout changes when there is no DOM mutation.
+ if(typeof document.addEventListener==="function"){
+  for(const type of ["loadedmetadata","canplay","playing"])document.addEventListener(type,schedule,true);
+ }
+ setInterval(tick,250);tick();
 }
 function buildStagePlayerFocusScript(){return "("+installStagePlayerFocus.toString()+")()";}
 function ownLiveStageProgram(info){
