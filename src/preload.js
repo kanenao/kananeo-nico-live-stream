@@ -120,7 +120,6 @@ contextBridge.exposeInMainWorld("kananeoApp", Object.freeze({
     openBroadcastManage:programId=>ipcRenderer.invoke("niconico:open-broadcast-manage",programId),
     controlProgram:(programId,action)=>ipcRenderer.invoke("niconico:program-control",{programId,action}),
     openLiveVideo:(programId,mode)=>ipcRenderer.invoke("niconico:live-view-open",programId,mode),
-    enterLiveVideoFullscreen:()=>ipcRenderer.invoke("niconico:live-view-fullscreen"),
     setStageCommentSettings:settings=>ipcRenderer.send("niconico:stage-comment-settings",settings),
     pushStageComment:(programId,comment)=>ipcRenderer.send("niconico:stage-comment",programId,comment),
     setLiveVideoBounds:bounds=>ipcRenderer.send("niconico:live-view-bounds",bounds),
